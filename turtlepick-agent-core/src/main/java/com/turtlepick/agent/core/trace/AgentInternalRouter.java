@@ -6,15 +6,18 @@ final class AgentInternalRouter {
 
     private static final String RESUME_SUFFIX = "/agent/resume";
     private static volatile AgentRuntimeController runtimeController;
+    /** agent 수명 동안 하나. nonce를 요청 사이에 공유해야 재전송을 막는다. */
+    private static volatile ResumeAuth resumeAuth;
 
     private AgentInternalRouter() {
     }
 
     static boolean isInstalled() {
-        return runtimeController != null;
+        return runtimeController != null && resumeAuth != null;
     }
 
-    static void install(AgentRuntimeController controller) {
+    static void install(AgentRuntimeController controller, ResumeAuth auth) {
+        resumeAuth = auth;
         runtimeController = controller;
     }
 
@@ -30,7 +33,7 @@ final class AgentInternalRouter {
     }
 
     static void handle(Object request, Object response) throws Exception {
-        new ResumeHandler(runtimeController).handle(request, response);
+        new ResumeHandler(runtimeController, resumeAuth).handle(request, response);
     }
 
     static void writeFailure(Object response) {

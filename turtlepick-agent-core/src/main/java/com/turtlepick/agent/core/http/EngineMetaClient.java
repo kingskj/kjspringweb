@@ -23,7 +23,7 @@ public final class EngineMetaClient {
     public MetaResponse requestMeta(AgentConfig config, String commitHash) {
         HttpURLConnection connection = null;
         try {
-            String endpoint = normalizeBaseUrl(config.getEngineBaseUrl()) + "/api/agent/meta";
+            String endpoint = normalizeBaseUrl(config.getEngineBaseUrl()) + AgentRequestSigner.PATH_META;
             connection = openConnection(new URL(endpoint), config.getEngineMetaTimeoutMs());
 
             MetaRequest request = new MetaRequest(
@@ -32,7 +32,10 @@ public final class EngineMetaClient {
                     commitHash
             );
 
-            writeBody(connection, codec.encodeMetaRequest(request));
+            // 본문 바이트를 한 번 만들고 그 바이트로 서명·전송한다.
+            byte[] body = codec.encodeMetaRequest(request).getBytes(StandardCharsets.UTF_8);
+            AgentRequestSigner.apply(connection, config, "POST", AgentRequestSigner.PATH_META, body);
+            writeBody(connection, body);
 
             int responseCode = connection.getResponseCode();
             String responseBody = readBody(responseCode >= 400
@@ -65,8 +68,7 @@ public final class EngineMetaClient {
         return connection;
     }
 
-    private void writeBody(HttpURLConnection connection, String body) throws IOException {
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+    private void writeBody(HttpURLConnection connection, byte[] bytes) throws IOException {
         connection.setFixedLengthStreamingMode(bytes.length);
 
         OutputStream outputStream = null;

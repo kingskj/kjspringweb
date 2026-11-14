@@ -110,7 +110,7 @@ public final class AgentPremain {
                     logReadyClient,
                     applicationTransformer,
                     new MethodProbeIndexBuilder());
-            AgentHttpBridge.install(runtimeController);
+            AgentHttpBridge.install(runtimeController, config);
             Runtime.getRuntime().addShutdownHook(
                     new Thread(TraceLogWriter::closeForShutdown, "turtlepick-trace-shutdown"));
 

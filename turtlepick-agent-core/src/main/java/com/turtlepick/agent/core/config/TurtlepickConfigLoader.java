@@ -1,5 +1,7 @@
 package com.turtlepick.agent.core.config;
 
+import com.turtlepick.agent.core.http.AgentRequestSigner;
+
 import com.turtlepick.agent.core.util.AgentLog;
 
 import java.io.Closeable;
@@ -89,7 +91,17 @@ public final class TurtlepickConfigLoader {
 
     AgentConfig bind(Properties properties) {
         int metaTimeoutMs = getInt(properties, "turtlepick.engine.meta.timeout-ms", 3000);
+        boolean authEnabled = getBoolean(properties, "turtlepick.agent.auth.enabled", true);
+        // 인증이 켜져 있는데 secret이 없거나 잘못됐으면 예외로 끝낸다(AgentPremain이 agent만 비활성화한다).
+        byte[] authKey = authEnabled
+                ? AgentRequestSigner.decodeSecret(System.getenv(AgentRequestSigner.SECRET_ENV))
+                : null;
+        if (!authEnabled) {
+            AgentLog.warn("agent auth disabled: engine requests are not signed and resume is not verified");
+        }
         return AgentConfig.builder()
+                .authEnabled(authEnabled)
+                .authKey(authKey)
                 .engineBaseUrl(getRequiredString(properties, "turtlepick.engine.base-url"))
                 .engineMetaTimeoutMs(metaTimeoutMs)
                 .engineLogReadyTimeoutMs(getInt(properties, "turtlepick.engine.log-ready.timeout-ms", metaTimeoutMs))

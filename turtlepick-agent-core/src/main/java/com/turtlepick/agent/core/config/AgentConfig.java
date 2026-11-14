@@ -33,6 +33,8 @@ public final class AgentConfig {
     private final boolean instrumentationSqlDatasourceProxy;
     private final boolean instrumentationSqlMybatisInterceptor;
     private final boolean instrumentationBatchFailure;
+    private final boolean authEnabled;
+    private final byte[] authKey;
 
     private AgentConfig(Builder builder) {
         this.engineBaseUrl = builder.engineBaseUrl;
@@ -62,6 +64,8 @@ public final class AgentConfig {
         this.instrumentationSqlDatasourceProxy = builder.instrumentationSqlDatasourceProxy;
         this.instrumentationSqlMybatisInterceptor = builder.instrumentationSqlMybatisInterceptor;
         this.instrumentationBatchFailure = builder.instrumentationBatchFailure;
+        this.authEnabled = builder.authEnabled;
+        this.authKey = builder.authKey == null ? new byte[0] : builder.authKey.clone();
     }
 
     public static Builder builder() {
@@ -156,6 +160,16 @@ public final class AgentConfig {
         return instrumentationBatchFailure;
     }
 
+    /** agent↔엔진 HTTP 통신 인증(HMAC-SHA256) 사용 여부. */
+    public boolean isAuthEnabled() {
+        return authEnabled;
+    }
+
+    /** 인증 secret(환경변수 TURTLEPICK_AGENT_SECRET을 디코딩한 값). 로그에 쓰지 않는다. */
+    public byte[] getAuthKey() {
+        return authKey.clone();
+    }
+
     public static final class Builder {
 
         private String engineBaseUrl;
@@ -179,6 +193,8 @@ public final class AgentConfig {
         private boolean instrumentationSqlDatasourceProxy = true;
         private boolean instrumentationSqlMybatisInterceptor = false;
         private boolean instrumentationBatchFailure = false;
+        private boolean authEnabled = true;
+        private byte[] authKey;
 
         private Builder() {
         }
@@ -285,6 +301,16 @@ public final class AgentConfig {
 
         public Builder instrumentationBatchFailure(boolean value) {
             this.instrumentationBatchFailure = value;
+            return this;
+        }
+
+        public Builder authEnabled(boolean value) {
+            this.authEnabled = value;
+            return this;
+        }
+
+        public Builder authKey(byte[] value) {
+            this.authKey = value == null ? null : value.clone();
             return this;
         }
 

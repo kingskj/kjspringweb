@@ -23,9 +23,12 @@ public final class EngineLogReadyClient {
     public LogReadyResponse send(CompletedTraceFile file, AgentConfig config) {
         HttpURLConnection connection = null;
         try {
-            String endpoint = normalizeBaseUrl(config.getEngineBaseUrl()) + "/api/agent/log-ready";
+            String endpoint = normalizeBaseUrl(config.getEngineBaseUrl()) + AgentRequestSigner.PATH_LOG_READY;
             connection = openConnection(new URL(endpoint), config.getEngineLogReadyTimeoutMs());
-            writeBody(connection, codec.encodeRequest(file));
+            // 본문 바이트를 한 번 만들고 그 바이트로 서명·전송한다. 재시도는 send()를 다시 불러 새로 서명한다.
+            byte[] body = codec.encodeRequest(file).getBytes(StandardCharsets.UTF_8);
+            AgentRequestSigner.apply(connection, config, "POST", AgentRequestSigner.PATH_LOG_READY, body);
+            writeBody(connection, body);
 
             int responseCode = connection.getResponseCode();
             String responseBody = readBody(responseCode >= 400
@@ -58,8 +61,7 @@ public final class EngineLogReadyClient {
         return connection;
     }
 
-    private void writeBody(HttpURLConnection connection, String body) throws IOException {
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+    private void writeBody(HttpURLConnection connection, byte[] bytes) throws IOException {
         connection.setFixedLengthStreamingMode(bytes.length);
 
         OutputStream outputStream = null;

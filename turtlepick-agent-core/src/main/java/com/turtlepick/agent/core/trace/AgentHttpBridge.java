@@ -1,5 +1,6 @@
 package com.turtlepick.agent.core.trace;
 
+import com.turtlepick.agent.core.config.AgentConfig;
 import com.turtlepick.agent.core.util.AgentLog;
 
 public final class AgentHttpBridge {
@@ -7,8 +8,8 @@ public final class AgentHttpBridge {
     private AgentHttpBridge() {
     }
 
-    public static void install(AgentRuntimeController runtimeController) {
-        AgentInternalRouter.install(runtimeController);
+    public static void install(AgentRuntimeController runtimeController, AgentConfig config) {
+        AgentInternalRouter.install(runtimeController, ResumeAuth.fromConfig(config));
     }
 
     public static boolean safeIntercept(Object request, Object response) {

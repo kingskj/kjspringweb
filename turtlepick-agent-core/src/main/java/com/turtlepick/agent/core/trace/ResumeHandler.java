@@ -2,19 +2,27 @@ package com.turtlepick.agent.core.trace;
 
 import com.turtlepick.agent.core.util.AgentLog;
 
-import java.io.InputStream;
 import java.lang.reflect.Method;
 
 final class ResumeHandler {
 
     private final AgentRuntimeController runtimeController;
+    private final ResumeAuth resumeAuth;
 
-    ResumeHandler(AgentRuntimeController runtimeController) {
+    ResumeHandler(AgentRuntimeController runtimeController, ResumeAuth resumeAuth) {
         this.runtimeController = runtimeController;
+        this.resumeAuth = resumeAuth;
     }
 
     void handle(Object request, Object response) throws Exception {
-        String body = readBody(request);
+        // 인증은 상태를 바꾸기 전에 한다. 거부는 예외 없이 응답만 쓰고 끝내므로 writeFailure(LOG_OFF)로 가지 않는다.
+        ResumeAuth.Decision decision = resumeAuth.authorize(request);
+        if (!decision.isOk()) {
+            AgentLog.warn("resume rejected status=" + decision.status + " reason=" + decision.reason);
+            writeRejection(response, decision);
+            return;
+        }
+        String body = new String(decision.body, "UTF-8");
         String command = extractJsonString(body, "command");
         String requestedHash = extractJsonString(body, "commitHash");
 
@@ -49,9 +57,25 @@ final class ResumeHandler {
         return builder.toString();
     }
 
+    /** 거부 응답. 쓰다가 실패해도 예외를 내보내지 않는다(상태 유지). */
+    private static void writeRejection(Object response, ResumeAuth.Decision decision) {
+        try {
+            writeJson(response, decision.status, "{\"resultCode\":\"" + decision.resultCode() + "\"}");
+        } catch (Throwable t) {
+            if (t instanceof VirtualMachineError) {
+                throw (VirtualMachineError) t;
+            }
+            AgentLog.warn("resume rejection write failed cause=" + t.getClass().getSimpleName());
+        }
+    }
+
     static void writeJson(Object response, String json) throws Exception {
+        writeJson(response, 200, json);
+    }
+
+    static void writeJson(Object response, int status, String json) throws Exception {
         Method setStatus = response.getClass().getMethod("setStatus", int.class);
-        setStatus.invoke(response, 200);
+        setStatus.invoke(response, status);
 
         Method setContentType = response.getClass().getMethod("setContentType", String.class);
         setContentType.invoke(response, "application/json;charset=UTF-8");
@@ -64,22 +88,6 @@ final class ResumeHandler {
 
         Method flush = writer.getClass().getMethod("flush");
         flush.invoke(writer);
-    }
-
-    private String readBody(Object request) throws Exception {
-        Method getInputStream = request.getClass().getMethod("getInputStream");
-        InputStream is = (InputStream) getInputStream.invoke(request);
-        byte[] buf = new byte[4096];
-        int total = 0;
-        int read;
-        while ((read = is.read(buf, total, buf.length - total)) != -1) {
-            total += read;
-            if (total == buf.length) {
-                AgentLog.warn("resume body truncated maxBytes=4096");
-                break;
-            }
-        }
-        return new String(buf, 0, total, "UTF-8");
     }
 
     private String extractJsonString(String json, String key) {
