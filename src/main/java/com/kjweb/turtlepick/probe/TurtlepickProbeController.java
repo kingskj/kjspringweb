@@ -1,5 +1,6 @@
 package com.kjweb.turtlepick.probe;
 
+import com.kjweb.domain.entity.Menu;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,6 +34,12 @@ public class TurtlepickProbeController {
     @GetMapping("/slow-private-helper")
     public String slowPrivateHelper() {
         return turtlepickProbeService.slowPrivateHelper();
+    }
+
+    @GetMapping("/slow-entity")
+    public String slowEntity() {
+        Menu menu = turtlepickProbeService.slowEntity();
+        return menu == null ? "slow-entity:none" : "slow-entity:" + menu.getId();
     }
 
     @GetMapping("/slow-repeated-repository")

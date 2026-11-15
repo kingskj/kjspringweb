@@ -77,7 +77,11 @@ public final class AgentPremain {
             RuntimeMethodBridge.installErrorArgOptions(new ErrorArgCaptureOptions(
                     config.isErrorArgsEnabled(),
                     config.getErrorArgsMaxLength(),
-                    config.getErrorArgsExcludeClasses()
+                    config.getErrorArgsExcludeClasses(),
+                    config.getErrorArgsMaxDepth(),
+                    config.getErrorArgsMaxElements(),
+                    config.getErrorArgsMaxFields(),
+                    config.getErrorArgsMaxEntries()
             ));
             RuntimeMethodBridge.installBusinessErrorConfig(config.getBusinessErrorConfig());
             RuntimeMethodBridge.installSlowTraceConfig(config.getSlowTraceConfig());

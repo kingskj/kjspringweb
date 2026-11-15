@@ -16,9 +16,19 @@ public final class MethodFrame {
     // Mapper(enterDeclaredInterfaceMethod) frame만 true. 일반 method probe(Controller/Service)는 false.
     // registry id-set(declaredMethods 전체 적재) 판정은 Service까지 오염시켜 폐기했다.
     private final boolean sqlAttachAllowed;
+    // 프록시 invoke()는 대상이 void여도 Object를 반환하므로, 대상 Method의 선언 반환형으로 VOID를 판정한다.
+    private final boolean declaredVoid;
     private final List<TraceSql> sqlPayloads = new ArrayList<TraceSql>();
+    private ResultKind resultKind;
+    private Object result;
 
     public MethodFrame(int callId, int parentCallId, int methodId, String fqcnMethod, long startNanoTime, Object[] args, boolean sqlAttachAllowed) {
+        this(callId, parentCallId, methodId, fqcnMethod, startNanoTime, args, sqlAttachAllowed, false);
+    }
+
+    public MethodFrame(int callId, int parentCallId, int methodId, String fqcnMethod, long startNanoTime, Object[] args,
+                       boolean sqlAttachAllowed, boolean declaredVoid) {
+        this.declaredVoid = declaredVoid;
         this.callId = callId;
         this.parentCallId = parentCallId;
         this.methodId = methodId;
@@ -54,6 +64,36 @@ public final class MethodFrame {
 
     public Object[] getArgs() {
         return args;
+    }
+
+    /** 값 반환 종료. 값은 참조만 보관하고, 문자열·구조 변환은 trace를 내보낼 때(오류·slow)만 한다. */
+    void recordReturn(Object value) {
+        if (declaredVoid) {
+            resultKind = ResultKind.VOID;
+            return;
+        }
+        if (value == null) {
+            resultKind = ResultKind.RETURNED_NULL;
+            return;
+        }
+        resultKind = ResultKind.RETURNED;
+        result = value;
+    }
+
+    void recordVoid() {
+        resultKind = ResultKind.VOID;
+    }
+
+    void recordThrow() {
+        resultKind = ResultKind.THREW;
+    }
+
+    public ResultKind getResultKind() {
+        return resultKind;
+    }
+
+    public Object getResult() {
+        return result;
     }
 
     public boolean appendSql(TraceSql sql, int perNodeLimit) {

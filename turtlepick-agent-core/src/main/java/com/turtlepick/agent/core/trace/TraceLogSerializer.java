@@ -6,6 +6,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 public final class TraceLogSerializer {
 
@@ -79,6 +80,9 @@ public final class TraceLogSerializer {
         if (traceError) {
             appendStringField(builder, "erk", context.getErrorKind());
         }
+        if (context.getIoCapture() != IoCapture.NONE) {
+            appendStringField(builder, "ioc", context.getIoCapture().name());
+        }
         if (context.hasSlowObserved()) {
             appendNumberField(builder, "du", Long.valueOf(context.getDurationMs()));
             appendNumberField(builder, "th", Integer.valueOf(context.getThresholdMs()));
@@ -87,7 +91,7 @@ public final class TraceLogSerializer {
         if (shouldWriteHttpStatus(context, traceError)) {
             appendNumberField(builder, "hs", context.getHttpStatus());
         }
-        appendCompactNodes(builder, nodes, context.getOccurredAtMs(), traceError);
+        appendCompactNodes(builder, nodes, context.getOccurredAtMs(), traceError, context.getIoCapture());
         builder.append('}');
         return builder.toString();
     }
@@ -104,6 +108,9 @@ public final class TraceLogSerializer {
         if (traceError) {
             appendStringField(builder, "errorKind", context.getErrorKind());
         }
+        if (context.getIoCapture() != IoCapture.NONE) {
+            appendStringField(builder, "ioCapture", context.getIoCapture().name());
+        }
         if (context.hasSlowObserved()) {
             appendNumberField(builder, "durationMs", Long.valueOf(context.getDurationMs()));
             appendNumberField(builder, "thresholdMs", Integer.valueOf(context.getThresholdMs()));
@@ -112,7 +119,7 @@ public final class TraceLogSerializer {
         if (shouldWriteHttpStatus(context, traceError)) {
             appendNumberField(builder, "httpStatus", context.getHttpStatus());
         }
-        appendVerboseNodes(builder, nodes, context.getOccurredAtMs(), traceError);
+        appendVerboseNodes(builder, nodes, context.getOccurredAtMs(), traceError, context.getIoCapture());
         builder.append('}');
         return builder.toString();
     }
@@ -275,7 +282,8 @@ public final class TraceLogSerializer {
         builder.append('}');
     }
 
-    private static void appendCompactNodes(StringBuilder builder, List<CompletedNode> nodes, long occurredAtMs, boolean traceError) {
+    private static void appendCompactNodes(StringBuilder builder, List<CompletedNode> nodes, long occurredAtMs, boolean traceError,
+                                           IoCapture ioCapture) {
         appendFieldName(builder, "n");
         builder.append('[');
         for (int i = 0; i < nodes.size(); i++) {
@@ -292,14 +300,15 @@ public final class TraceLogSerializer {
             appendJsonString(builder, formatNodeTime(occurredAtMs, node.getStartOffsetMs()));
             builder.append(",\"et\":");
             appendJsonString(builder, formatNodeTime(occurredAtMs, node.getEndOffsetMs()));
-            appendCompactParams(builder, node.getParams());
+            appendIo(builder, node, ioCapture, IoKeys.COMPACT);
             appendCompactSql(builder, node.getSqlPayloads(), traceError);
             builder.append('}');
         }
         builder.append(']');
     }
 
-    private static void appendVerboseNodes(StringBuilder builder, List<CompletedNode> nodes, long occurredAtMs, boolean traceError) {
+    private static void appendVerboseNodes(StringBuilder builder, List<CompletedNode> nodes, long occurredAtMs, boolean traceError,
+                                           IoCapture ioCapture) {
         appendFieldName(builder, "nodes");
         builder.append('[');
         for (int i = 0; i < nodes.size(); i++) {
@@ -316,7 +325,7 @@ public final class TraceLogSerializer {
             appendJsonString(builder, formatNodeTime(occurredAtMs, node.getStartOffsetMs()));
             builder.append(",\"endedAt\":");
             appendJsonString(builder, formatNodeTime(occurredAtMs, node.getEndOffsetMs()));
-            appendVerboseParams(builder, node.getParams());
+            appendIo(builder, node, ioCapture, IoKeys.VERBOSE);
             appendVerboseSql(builder, node.getSqlPayloads(), traceError);
             builder.append('}');
         }
@@ -328,96 +337,159 @@ public final class TraceLogSerializer {
                 && (traceError || context.shouldEmitHttpStatus());
     }
 
-    private static void appendCompactParams(StringBuilder builder, List<TraceParam> params) {
-        if (params == null || params.isEmpty()) {
-            return;
+    /** 입출력 키 이름. compact와 verbose는 이름만 다르고 규칙은 같다. pc(구조값) 내부 키는 두 모드가 같다. */
+    private static final class IoKeys {
+        static final IoKeys COMPACT = new IoKeys("pa", "pu", "rk", "rs", "pn", "pt", "pv", "pf", "pc");
+        static final IoKeys VERBOSE = new IoKeys("params", "paramsUnavailable", "resultKind", "result",
+                "name", "type", "value", "fields", "valueTree");
+
+        final String params;
+        final String paramsUnavailable;
+        final String resultKind;
+        final String result;
+        final String name;
+        final String type;
+        final String value;
+        final String fields;
+        final String tree;
+
+        private IoKeys(String params, String paramsUnavailable, String resultKind, String result,
+                       String name, String type, String value, String fields, String tree) {
+            this.params = params;
+            this.paramsUnavailable = paramsUnavailable;
+            this.resultKind = resultKind;
+            this.result = result;
+            this.name = name;
+            this.type = type;
+            this.value = value;
+            this.fields = fields;
+            this.tree = tree;
         }
-        appendFieldName(builder, "pa");
-        builder.append('[');
-        for (int i = 0; i < params.size(); i++) {
-            if (i > 0) {
-                builder.append(',');
+    }
+
+    /**
+     * 노드 입출력. 수집한 trace(ioc 있음)에서만 rk를 쓴다. 입력은 수집했으면 인자 0개도 pa:[]로 쓰고,
+     * 인자 참조가 없으면 pu:1을 쓴다. 출력 값(rs)은 rk=RETURNED이고 수집이 켜져 있을 때만 있다.
+     */
+    private static void appendIo(StringBuilder builder, CompletedNode node, IoCapture ioCapture, IoKeys keys) {
+        if (node.isParamsCollected()) {
+            appendFieldName(builder, keys.params);
+            builder.append('[');
+            List<TraceParam> params = node.getParams();
+            for (int i = 0; i < params.size(); i++) {
+                if (i > 0) {
+                    builder.append(',');
+                }
+                appendParam(builder, params.get(i), keys);
             }
-            TraceParam param = params.get(i);
-            StringBuilder paramBuilder = new StringBuilder(96);
+            builder.append(']');
+        } else if (node.isParamsUnavailable()) {
+            appendNumberField(builder, keys.paramsUnavailable, Integer.valueOf(1));
+        }
+        if (ioCapture != IoCapture.NONE && node.getResultKind() != null) {
+            appendStringField(builder, keys.resultKind, node.getResultKind().name());
+        }
+        if (node.getResultParam() != null) {
+            appendFieldName(builder, keys.result);
+            appendParam(builder, node.getResultParam(), keys);
+        }
+    }
+
+    private static void appendParam(StringBuilder builder, TraceParam param, IoKeys keys) {
+        StringBuilder paramBuilder = new StringBuilder(128);
+        paramBuilder.append('{');
+        appendStringField(paramBuilder, keys.name, param.getName());
+        appendStringField(paramBuilder, keys.type, param.getType());
+        appendStringField(paramBuilder, keys.value, param.getValue());
+        List<TraceParamField> fields = param.getFields();
+        if (fields != null && !fields.isEmpty()) {
+            appendFieldName(paramBuilder, keys.fields);
             paramBuilder.append('{');
-            appendStringField(paramBuilder, "pn", param.getName());
-            appendStringField(paramBuilder, "pt", param.getType());
-            appendStringField(paramBuilder, "pv", param.getValue());
-            appendCompactParamFields(paramBuilder, param.getFields());
+            for (int i = 0; i < fields.size(); i++) {
+                if (i > 0) {
+                    paramBuilder.append(',');
+                }
+                TraceParamField field = fields.get(i);
+                appendJsonString(paramBuilder, field.getName());
+                paramBuilder.append(':');
+                StringBuilder fieldBuilder = new StringBuilder(64);
+                fieldBuilder.append('{');
+                appendStringField(fieldBuilder, keys.type, field.getType());
+                appendStringField(fieldBuilder, keys.value, field.getValue());
+                fieldBuilder.append('}');
+                paramBuilder.append(fieldBuilder);
+            }
             paramBuilder.append('}');
-            builder.append(paramBuilder);
         }
-        builder.append(']');
+        if (param.getTree() != null) {
+            appendFieldName(paramBuilder, keys.tree);
+            appendTree(paramBuilder, param.getTree());
+        }
+        paramBuilder.append('}');
+        builder.append(paramBuilder);
     }
 
-    private static void appendCompactParamFields(StringBuilder builder, List<TraceParamField> fields) {
-        if (fields == null || fields.isEmpty()) {
-            return;
+    /** 구조값: k(종류)·t(타입)·v(값)·n(전체 크기)·cut(잘림)·f(필드)·e(원소, Map은 key·val 쌍). */
+    private static void appendTree(StringBuilder builder, ValueNode node) {
+        StringBuilder nodeBuilder = new StringBuilder(64);
+        nodeBuilder.append('{');
+        appendStringField(nodeBuilder, "k", node.getKind());
+        if (node.getType() != null) {
+            appendStringField(nodeBuilder, "t", node.getType());
         }
-        appendFieldName(builder, "pf");
-        builder.append('{');
-        for (int i = 0; i < fields.size(); i++) {
-            if (i > 0) {
-                builder.append(',');
+        if (ValueNode.V.equals(node.getKind())) {
+            appendStringField(nodeBuilder, "v", node.getValue());
+        }
+        if (node.getSize() >= 0) {
+            appendNumberField(nodeBuilder, "n", Integer.valueOf(node.getSize()));
+        }
+        if (node.isCut()) {
+            appendNumberField(nodeBuilder, "cut", Integer.valueOf(1));
+        }
+        if (!node.getFields().isEmpty()) {
+            appendFieldName(nodeBuilder, "f");
+            nodeBuilder.append('{');
+            boolean first = true;
+            for (Map.Entry<String, ValueNode> entry : node.getFields().entrySet()) {
+                if (!first) {
+                    nodeBuilder.append(',');
+                }
+                first = false;
+                appendJsonString(nodeBuilder, entry.getKey());
+                nodeBuilder.append(':');
+                appendTree(nodeBuilder, entry.getValue());
             }
-            TraceParamField field = fields.get(i);
-            appendJsonString(builder, field.getName());
-            builder.append(':');
-            StringBuilder fieldBuilder = new StringBuilder(64);
-            fieldBuilder.append('{');
-            appendStringField(fieldBuilder, "pt", field.getType());
-            appendStringField(fieldBuilder, "pv", field.getValue());
-            fieldBuilder.append('}');
-            builder.append(fieldBuilder);
+            nodeBuilder.append('}');
         }
-        builder.append('}');
-    }
-
-    private static void appendVerboseParams(StringBuilder builder, List<TraceParam> params) {
-        if (params == null || params.isEmpty()) {
-            return;
-        }
-        appendFieldName(builder, "params");
-        builder.append('[');
-        for (int i = 0; i < params.size(); i++) {
-            if (i > 0) {
-                builder.append(',');
+        if (ValueNode.LIST.equals(node.getKind())) {
+            appendFieldName(nodeBuilder, "e");
+            nodeBuilder.append('[');
+            List<ValueNode> elements = node.getElements();
+            for (int i = 0; i < elements.size(); i++) {
+                if (i > 0) {
+                    nodeBuilder.append(',');
+                }
+                appendTree(nodeBuilder, elements.get(i));
             }
-            TraceParam param = params.get(i);
-            StringBuilder paramBuilder = new StringBuilder(128);
-            paramBuilder.append('{');
-            appendStringField(paramBuilder, "name", param.getName());
-            appendStringField(paramBuilder, "type", param.getType());
-            appendStringField(paramBuilder, "value", param.getValue());
-            appendVerboseParamFields(paramBuilder, param.getFields());
-            paramBuilder.append('}');
-            builder.append(paramBuilder);
-        }
-        builder.append(']');
-    }
-
-    private static void appendVerboseParamFields(StringBuilder builder, List<TraceParamField> fields) {
-        if (fields == null || fields.isEmpty()) {
-            return;
-        }
-        appendFieldName(builder, "fields");
-        builder.append('{');
-        for (int i = 0; i < fields.size(); i++) {
-            if (i > 0) {
-                builder.append(',');
+            nodeBuilder.append(']');
+        } else if (ValueNode.MAP.equals(node.getKind())) {
+            appendFieldName(nodeBuilder, "e");
+            nodeBuilder.append('[');
+            List<ValueNode[]> entries = node.getEntries();
+            for (int i = 0; i < entries.size(); i++) {
+                if (i > 0) {
+                    nodeBuilder.append(',');
+                }
+                nodeBuilder.append("{\"key\":");
+                appendTree(nodeBuilder, entries.get(i)[0]);
+                nodeBuilder.append(",\"val\":");
+                appendTree(nodeBuilder, entries.get(i)[1]);
+                nodeBuilder.append('}');
             }
-            TraceParamField field = fields.get(i);
-            appendJsonString(builder, field.getName());
-            builder.append(':');
-            StringBuilder fieldBuilder = new StringBuilder(80);
-            fieldBuilder.append('{');
-            appendStringField(fieldBuilder, "type", field.getType());
-            appendStringField(fieldBuilder, "value", field.getValue());
-            fieldBuilder.append('}');
-            builder.append(fieldBuilder);
+            nodeBuilder.append(']');
         }
-        builder.append('}');
+        nodeBuilder.append('}');
+        builder.append(nodeBuilder);
     }
 
     private static String formatNodeTime(long occurredAtMs, long offsetMs) {

@@ -16,6 +16,7 @@ public final class RuntimeMethodBridge {
 
     private static final int MAX_USER_FRAMES = 10;
     private static final String[] EMPTY_PACKAGES = new String[0];
+    private static final Object[] NO_ARGS = new Object[0];
     private static final ErrorArgCaptureOptions DEFAULT_ARG_OPTIONS =
             new ErrorArgCaptureOptions(true, 10000, new String[0]);
 
@@ -79,7 +80,7 @@ public final class RuntimeMethodBridge {
                 return 0;
             }
             // JPA Repository inherited frame → SQL attach 허용(true).
-            enter(match.getMethodId(), match.getFqcnMethod(), args, true);
+            enterFrame(match.getMethodId(), match.getFqcnMethod(), proxyArgs(method, args), true, isVoid(method));
             return match.getMethodId();
         } catch (Throwable t) {
             if (t instanceof VirtualMachineError || t instanceof ThreadDeath) {
@@ -127,7 +128,7 @@ public final class RuntimeMethodBridge {
                 return 0;
             }
             // MyBatis Mapper declared frame → SQL attach 허용(true).
-            enter(match.getMethodId(), match.getFqcnMethod(), args, true);
+            enterFrame(match.getMethodId(), match.getFqcnMethod(), proxyArgs(method, args), true, isVoid(method));
             return match.getMethodId();
         } catch (Throwable t) {
             if (t instanceof VirtualMachineError || t instanceof ThreadDeath) {
@@ -171,7 +172,24 @@ public final class RuntimeMethodBridge {
         enter(methodId, fqcnMethod, args, false);
     }
 
+    /** InvocationHandler는 인자 없는 메서드에 args=null을 넘긴다. 이 경우는 인자 0개(pa:[])로 보관한다. */
+    private static Object[] proxyArgs(Method method, Object[] args) {
+        if (args == null && method != null && method.getParameterCount() == 0) {
+            return NO_ARGS;
+        }
+        return args;
+    }
+
+    private static boolean isVoid(Method method) {
+        return method != null && method.getReturnType() == void.class;
+    }
+
     public static void enter(int methodId, String fqcnMethod, Object[] args, boolean sqlAttachAllowed) {
+        enterFrame(methodId, fqcnMethod, args, sqlAttachAllowed, false);
+    }
+
+    private static void enterFrame(int methodId, String fqcnMethod, Object[] args, boolean sqlAttachAllowed,
+                                   boolean declaredVoid) {
         RuntimeTraceContext context = TraceContextHolder.get();
 
         if (context != null && context.isPendingHttpFlush()) {
@@ -191,7 +209,7 @@ public final class RuntimeMethodBridge {
             context = TraceContextHolder.getOrCreate();
         }
 
-        context.push(methodId, fqcnMethod, args, sqlAttachAllowed);
+        context.push(methodId, fqcnMethod, args, sqlAttachAllowed, declaredVoid);
 
         if (root) {
             EndpointResolver resolver = endpointResolver;
@@ -222,8 +240,28 @@ public final class RuntimeMethodBridge {
         }
     }
 
+    /** 값을 반환하는 종료(ASM이 반환값을 복제·박싱해 넘긴다). 원래 반환값은 호출자 스택에 그대로 있다. */
+    public static void exitReturn(Object value, int methodId) {
+        try {
+            recordTop(methodId, value, ResultKind.RETURNED);
+            exitUnsafe(methodId, false, null, null);
+        } catch (Throwable t) {
+            handleExitBridgeFailure(methodId, t);
+        }
+    }
+
+    public static void exitVoid(int methodId) {
+        try {
+            recordTop(methodId, null, ResultKind.VOID);
+            exitUnsafe(methodId, false, null, null);
+        } catch (Throwable t) {
+            handleExitBridgeFailure(methodId, t);
+        }
+    }
+
     public static void exit(int methodId, Throwable throwable, Object[] args) {
         try {
+            recordTop(methodId, null, ResultKind.THREW);
             exitUnsafe(methodId, true, throwable, args);
         } catch (Throwable t) {
             handleExitBridgeFailure(methodId, t);
@@ -263,6 +301,22 @@ public final class RuntimeMethodBridge {
                 batchHookWarned = true;
                 AgentLog.warn("batch step hook failed cause=" + t.getClass().getSimpleName());
             }
+        }
+    }
+
+    /** 종료 방식을 현재 프레임에 남긴다. methodId가 다르면 아무것도 하지 않는다(불일치 처리는 exitUnsafe가 한다). */
+    private static void recordTop(int methodId, Object value, ResultKind kind) {
+        RuntimeTraceContext context = TraceContextHolder.get();
+        MethodFrame top = context == null ? null : context.peek();
+        if (top == null || top.getMethodId() != methodId) {
+            return;
+        }
+        if (kind == ResultKind.RETURNED) {
+            top.recordReturn(value);
+        } else if (kind == ResultKind.VOID) {
+            top.recordVoid();
+        } else {
+            top.recordThrow();
         }
     }
 
@@ -354,7 +408,7 @@ public final class RuntimeMethodBridge {
             if (holder == null || holder.isLogOn()) {
                 context.finalizeBusinessErrorDecision(businessErrorConfig);
                 context.finalizeSlowDecision(slowTraceConfig);
-                context.materializeParams(errorArgOptions);
+                context.materializeIo(errorArgOptions);
                 TraceLogWriter.write(context);
             }
         } catch (Throwable t) {

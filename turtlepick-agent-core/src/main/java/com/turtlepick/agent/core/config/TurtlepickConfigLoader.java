@@ -114,6 +114,10 @@ public final class TurtlepickConfigLoader {
                 .userFramePackages(getStringArray(properties, "turtlepick.agent.error.user-frame-packages"))
                 .errorArgsEnabled(getBoolean(properties, "turtlepick.agent.error.args.enabled", true))
                 .errorArgsMaxLength(getInt(properties, "turtlepick.agent.error.args.max-length", 10000))
+                .errorArgsMaxDepth(getInt(properties, "turtlepick.agent.error.args.max-depth", 3))
+                .errorArgsMaxElements(getInt(properties, "turtlepick.agent.error.args.max-elements", 20))
+                .errorArgsMaxFields(getInt(properties, "turtlepick.agent.error.args.max-fields", 12))
+                .errorArgsMaxEntries(getInt(properties, "turtlepick.agent.error.args.max-entries", 200))
                 .errorArgsExcludeClasses(getStringArray(
                         properties,
                         "turtlepick.agent.error.args.exclude-classes",
@@ -352,6 +356,16 @@ public final class TurtlepickConfigLoader {
         }
         if (config.getEngineLogReadyTimeoutMs() <= 0) {
             throw new IllegalArgumentException("turtlepick.engine.log-ready.timeout-ms must be > 0");
+        }
+        requireRange("turtlepick.agent.error.args.max-depth", config.getErrorArgsMaxDepth(), 1, 10);
+        requireRange("turtlepick.agent.error.args.max-elements", config.getErrorArgsMaxElements(), 1, 1000);
+        requireRange("turtlepick.agent.error.args.max-fields", config.getErrorArgsMaxFields(), 1, 200);
+        requireRange("turtlepick.agent.error.args.max-entries", config.getErrorArgsMaxEntries(), 1, 10000);
+    }
+
+    private static void requireRange(String key, int value, int min, int max) {
+        if (value < min || value > max) {
+            throw new IllegalArgumentException(key + " must be " + min + "~" + max + " (actual " + value + ")");
         }
     }
 

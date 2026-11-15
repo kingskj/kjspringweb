@@ -25,6 +25,10 @@ public final class AgentConfig {
     private final boolean errorArgsEnabled;
     private final int errorArgsMaxLength;
     private final String[] errorArgsExcludeClasses;
+    private final int errorArgsMaxDepth;
+    private final int errorArgsMaxElements;
+    private final int errorArgsMaxFields;
+    private final int errorArgsMaxEntries;
     private final BusinessErrorConfig businessErrorConfig;
     private final SlowTraceConfig slowTraceConfig;
     private final SqlCaptureConfig sqlCaptureConfig;
@@ -50,6 +54,10 @@ public final class AgentConfig {
         this.errorArgsEnabled = builder.errorArgsEnabled;
         this.errorArgsMaxLength = builder.errorArgsMaxLength;
         this.errorArgsExcludeClasses = copyOf(builder.errorArgsExcludeClasses);
+        this.errorArgsMaxDepth = builder.errorArgsMaxDepth;
+        this.errorArgsMaxElements = builder.errorArgsMaxElements;
+        this.errorArgsMaxFields = builder.errorArgsMaxFields;
+        this.errorArgsMaxEntries = builder.errorArgsMaxEntries;
         this.businessErrorConfig = builder.businessErrorConfig == null
                 ? BusinessErrorConfig.disabled()
                 : builder.businessErrorConfig;
@@ -128,6 +136,22 @@ public final class AgentConfig {
         return copyOf(errorArgsExcludeClasses);
     }
 
+    public int getErrorArgsMaxDepth() {
+        return errorArgsMaxDepth;
+    }
+
+    public int getErrorArgsMaxElements() {
+        return errorArgsMaxElements;
+    }
+
+    public int getErrorArgsMaxFields() {
+        return errorArgsMaxFields;
+    }
+
+    public int getErrorArgsMaxEntries() {
+        return errorArgsMaxEntries;
+    }
+
     public BusinessErrorConfig getBusinessErrorConfig() {
         return businessErrorConfig;
     }
@@ -185,6 +209,10 @@ public final class AgentConfig {
         private boolean errorArgsEnabled = true;
         private int errorArgsMaxLength = 10000;
         private String[] errorArgsExcludeClasses = AgentConfig.defaultErrorArgsExcludeClasses();
+        private int errorArgsMaxDepth = 3;
+        private int errorArgsMaxElements = 20;
+        private int errorArgsMaxFields = 12;
+        private int errorArgsMaxEntries = 200;
         private BusinessErrorConfig businessErrorConfig = BusinessErrorConfig.disabled();
         private SlowTraceConfig slowTraceConfig = SlowTraceConfig.disabled();
         private SqlCaptureConfig sqlCaptureConfig = SqlCaptureConfig.disabled();
@@ -256,6 +284,26 @@ public final class AgentConfig {
 
         public Builder errorArgsMaxLength(int value) {
             this.errorArgsMaxLength = value;
+            return this;
+        }
+
+        public Builder errorArgsMaxDepth(int value) {
+            this.errorArgsMaxDepth = value;
+            return this;
+        }
+
+        public Builder errorArgsMaxElements(int value) {
+            this.errorArgsMaxElements = value;
+            return this;
+        }
+
+        public Builder errorArgsMaxFields(int value) {
+            this.errorArgsMaxFields = value;
+            return this;
+        }
+
+        public Builder errorArgsMaxEntries(int value) {
+            this.errorArgsMaxEntries = value;
             return this;
         }
 

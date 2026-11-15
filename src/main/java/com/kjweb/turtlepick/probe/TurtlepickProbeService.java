@@ -1,10 +1,13 @@
 package com.kjweb.turtlepick.probe;
 
+import com.kjweb.domain.entity.Menu;
 import com.kjweb.domain.repository.MenuRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 @ConditionalOnProperty(name = "tp.probe.enabled", havingValue = "true")
@@ -65,6 +68,19 @@ public class TurtlepickProbeService {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("probe interrupted", ex);
         }
+    }
+
+    /** 엔티티를 반환하는 slow 경로. 입출력 수집이 엔티티 필드·지연 로딩 관계를 어떻게 기록하는지 확인한다. */
+    @Transactional(readOnly = true)
+    public Menu slowEntity() {
+        List<Menu> menus = menuRepository.findAllByOrderByIdAsc();
+        try {
+            Thread.sleep(180L);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("probe interrupted", ex);
+        }
+        return menus.isEmpty() ? null : menus.get(0);
     }
 
     @Transactional(readOnly = true)

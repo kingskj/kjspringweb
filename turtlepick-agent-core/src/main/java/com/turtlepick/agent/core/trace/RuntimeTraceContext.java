@@ -56,6 +56,7 @@ public final class RuntimeTraceContext {
     private BusinessErrorCandidate businessCandidate;
     private boolean emitHttpStatus;
     private boolean slowObserved;
+    private IoCapture ioCapture = IoCapture.NONE;
     private long durationMs;
     private int thresholdMs;
     private int sqlPayloadCount;
@@ -197,6 +198,10 @@ public final class RuntimeTraceContext {
     }
 
     public void push(int methodId, String fqcnMethod, Object[] args, boolean sqlAttachAllowed) {
+        push(methodId, fqcnMethod, args, sqlAttachAllowed, false);
+    }
+
+    public void push(int methodId, String fqcnMethod, Object[] args, boolean sqlAttachAllowed, boolean declaredVoid) {
         long now = System.nanoTime();
         int parentCallId;
         if (stack.isEmpty()) {
@@ -211,7 +216,7 @@ public final class RuntimeTraceContext {
         }
 
         int callId = ++nextCallId;
-        stack.push(new MethodFrame(callId, parentCallId, methodId, fqcnMethod, now, args, sqlAttachAllowed));
+        stack.push(new MethodFrame(callId, parentCallId, methodId, fqcnMethod, now, args, sqlAttachAllowed, declaredVoid));
     }
 
     public void addCompletedNode(MethodFrame frame, long exitNanoTime) {
@@ -225,7 +230,9 @@ public final class RuntimeTraceContext {
                 startOffsetMs,
                 endOffsetMs,
                 frame.getArgs(),
-                frame.snapshotSqlPayloads()
+                frame.snapshotSqlPayloads(),
+                frame.getResultKind(),
+                frame.getResult()
         ));
     }
 
@@ -489,14 +496,34 @@ public final class RuntimeTraceContext {
         errorNodeMismatch = false;
     }
 
-    public void materializeParams(ErrorArgCaptureOptions options) {
-        if (!hasError || nodes.isEmpty()) {
+    /**
+     * 오류·slow trace의 입력·출력을 값으로 만든다. 정상 trace는 만들지 않는다(ioc NONE).
+     * 수집이 꺼져 있으면 ioc OFF만 남기고 값은 만들지 않는다(rk는 메타라 기록된다).
+     */
+    public void materializeIo(ErrorArgCaptureOptions options) {
+        if (!isTraceError() || nodes.isEmpty()) {
             return;
         }
+        if (options == null || !options.isEnabled()) {
+            ioCapture = IoCapture.OFF;
+            return;
+        }
+        ioCapture = IoCapture.ON;
         for (int i = 0; i < nodes.size(); i++) {
             CompletedNode node = nodes.get(i);
-            node.attachParams(TraceParamExtractor.extract(node.getFqcnMethod(), node.getArgs(), options));
+            if (node.getArgs() == null) {
+                node.markParamsUnavailable();
+            } else {
+                node.markParamsCollected(TraceParamExtractor.extract(node.getFqcnMethod(), node.getArgs(), options));
+            }
+            if (node.getResultKind() == ResultKind.RETURNED) {
+                node.attachResult(TraceParamExtractor.extractResult(node.getFqcnMethod(), node.getResult(), options));
+            }
         }
+    }
+
+    public IoCapture getIoCapture() {
+        return ioCapture;
     }
 
     public boolean tryAttachSqlToCurrentFrame(
@@ -590,6 +617,7 @@ public final class RuntimeTraceContext {
         slowObserved = false;
         durationMs = 0L;
         thresholdMs = 0;
+        ioCapture = IoCapture.NONE;
         sqlPayloadCount = 0;
         sqlDroppedWarned = false;
     }

@@ -22,12 +22,8 @@ final class SpringAopProxyInvokeAdapter extends AdviceAdapter {
                     Type.getType(Object[].class)
             );
 
-    private static final String EXIT_DESC =
-            Type.getMethodDescriptor(
-                    Type.VOID_TYPE,
-                    Type.INT_TYPE,
-                    Type.BOOLEAN_TYPE
-            );
+    private static final String EXIT_RETURN_DESC =
+            Type.getMethodDescriptor(Type.VOID_TYPE, Type.getType(Object.class), Type.INT_TYPE);
 
     private static final String EXIT_THROWABLE_ARGS_DESC =
             Type.getMethodDescriptor(
@@ -88,12 +84,14 @@ final class SpringAopProxyInvokeAdapter extends AdviceAdapter {
         if (opcode == ATHROW) {
             return;
         }
+        // invoke()는 Object를 반환한다(ARETURN). 프레임이 생긴 경우에만 반환값을 복제해 넘긴다.
+        // 대상 메서드가 void인지는 브리지가 진입 때 받은 Method로 판정한다.
         Label skipLabel = new Label();
         loadLocal(methodIdLocal);
         visitJumpInsn(IFLE, skipLabel);
+        dup();
         loadLocal(methodIdLocal);
-        push(false);
-        visitMethodInsn(INVOKESTATIC, BRIDGE_OWNER, "exit", EXIT_DESC, false);
+        visitMethodInsn(INVOKESTATIC, BRIDGE_OWNER, "exitReturn", EXIT_RETURN_DESC, false);
         visitLabel(skipLabel);
     }
 
