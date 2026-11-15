@@ -8,7 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 입출력 값의 제한된 구조(pc). 종류(kind)는 V·NULL·OBJ·LIST·MAP·LAZY·CYCLE·DEPTH·CUT·OPAQUE·PROXY·EXCLUDED·ERR다.
+ * 입출력 값의 제한된 구조(pc). 종류(kind)는 V·NULL·OBJ·LIST·MAP·LAZY·CYCLE·DEPTH·OPAQUE·PROXY·EXCLUDED·ERR다.
  * 실제 중첩 값은 이 구조에만 두고, 호환용 pv·pf에는 복합값을 펼치지 않는다(보호 규칙 우회 방지).
  */
 public final class ValueNode {
@@ -21,7 +21,6 @@ public final class ValueNode {
     public static final String LAZY = "LAZY";
     public static final String CYCLE = "CYCLE";
     public static final String DEPTH = "DEPTH";
-    public static final String CUT = "CUT";
     public static final String OPAQUE = "OPAQUE";
     public static final String PROXY = "PROXY";
     public static final String EXCLUDED = "EXCLUDED";
