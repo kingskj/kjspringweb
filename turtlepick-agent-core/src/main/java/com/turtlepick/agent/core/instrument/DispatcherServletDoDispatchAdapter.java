@@ -14,6 +14,9 @@ public final class DispatcherServletDoDispatchAdapter extends AdviceAdapter {
     private static final String SAFE_EXIT_DESC =
             Type.getMethodDescriptor(Type.VOID_TYPE,
                     Type.getType(Object.class), Type.BOOLEAN_TYPE);
+    private static final String SAFE_EXIT_THROWN_DESC =
+            Type.getMethodDescriptor(Type.VOID_TYPE,
+                    Type.getType(Throwable.class), Type.getType(Object.class));
     private static final String HTTP_BRIDGE_OWNER = Type.getInternalName(AgentHttpBridge.class);
     private static final String SAFE_ENTER_OR_HANDLE_DESC =
             Type.getMethodDescriptor(Type.BOOLEAN_TYPE,
@@ -70,9 +73,10 @@ public final class DispatcherServletDoDispatchAdapter extends AdviceAdapter {
     public void visitMaxs(int maxStack, int maxLocals) {
         visitLabel(endLabel);
         visitLabel(handlerLabel);
+        // 스택 [t] → [t, t, response] → safeExitThrown(t, response) → [t] → 같은 예외를 다시 던진다.
+        dup();
         loadArg(1);
-        push(true);
-        visitMethodInsn(INVOKESTATIC, BRIDGE_OWNER, "safeExit", SAFE_EXIT_DESC, false);
+        visitMethodInsn(INVOKESTATIC, BRIDGE_OWNER, "safeExitThrown", SAFE_EXIT_THROWN_DESC, false);
         throwException();
         super.visitMaxs(maxStack, maxLocals);
     }

@@ -141,6 +141,7 @@ public final class TraceLogSerializer {
         appendBooleanField(err, "emx", context.isErrorNodeMismatch());
         appendCompactStackFrames(err, context.snapshotStackFrames());
         appendCompactUserFrames(err, context.snapshotUserFrames());
+        appendRawStack(err, "rss", "rst", context);
         err.append('}');
         appendFieldName(builder, "err");
         builder.append(err);
@@ -161,9 +162,24 @@ public final class TraceLogSerializer {
         appendBooleanField(err, "errorNodeMismatch", context.isErrorNodeMismatch());
         appendVerboseStackFrames(err, context.snapshotStackFrames());
         appendVerboseUserFrames(err, context.snapshotUserFrames());
+        appendRawStack(err, "rawStackState", "rawStackText", context);
         err.append('}');
         appendFieldName(builder, "errorDetail");
         builder.append(err);
+    }
+
+    // 원문보기 전문. 상태가 없으면(이전 agent와 같은 출력) 두 키를 모두 쓰지 않는다.
+    // 전문 문자열은 COLLECTED일 때만 쓴다. FAILED는 상태만 쓴다.
+    private static void appendRawStack(StringBuilder builder, String stateKey, String textKey,
+                                       RuntimeTraceContext context) {
+        String state = context.getRawStackState();
+        if (state == null) {
+            return;
+        }
+        appendStringField(builder, stateKey, state);
+        if (RuntimeTraceContext.RAW_STACK_COLLECTED.equals(state)) {
+            appendStringField(builder, textKey, context.getRawStackText());
+        }
     }
 
     // rec/rem은 항상 출력한다. root cause가 없으면 주 예외 값으로 채운다(계약: "root 없으면 ec/em과 같은 값").

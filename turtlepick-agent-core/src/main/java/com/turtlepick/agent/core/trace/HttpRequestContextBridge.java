@@ -27,6 +27,15 @@ public final class HttpRequestContextBridge {
     }
 
     public static void safeExit(Object response, boolean exceptionPropagated) {
+        safeExit(response, exceptionPropagated, null);
+    }
+
+    /** doDispatch 예외 처리 블록 전용. 호출자가 같은 예외를 그대로 다시 던진다. */
+    public static void safeExitThrown(Throwable escaped, Object response) {
+        safeExit(response, true, escaped);
+    }
+
+    private static void safeExit(Object response, boolean exceptionPropagated, Throwable escaped) {
         long exitNanoTime = System.nanoTime();
         try {
             Integer status;
@@ -39,12 +48,12 @@ public final class HttpRequestContextBridge {
                 // 전파 + 미커밋: 컨테이너가 이후 status를 바꿀 수 있어 신뢰 불가 → fail-safe.
                 status = null;
             }
-            RuntimeMethodBridge.finishHttpRequest(status, exceptionPropagated, exitNanoTime);
+            RuntimeMethodBridge.finishHttpRequest(status, exceptionPropagated, exitNanoTime, escaped);
         } catch (Throwable t) {
             if (isFatal(t)) {
                 throw (Error) t;
             }
-            RuntimeMethodBridge.finishHttpRequest(null, exceptionPropagated, exitNanoTime);
+            RuntimeMethodBridge.finishHttpRequest(null, exceptionPropagated, exitNanoTime, escaped);
             AgentLog.warn("http context clear skipped cause=" + t.getClass().getSimpleName() + ":" + safeMessage(t));
         } finally {
             HttpRequestContextHolder.clear();

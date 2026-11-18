@@ -292,7 +292,7 @@ public final class RuntimeMethodBridge {
                 return;
             }
             ErrorMeta meta = ErrorMetaExtractor.extract(failure, userFramePackages, MAX_USER_FRAMES);
-            context.markError(top.getCallId(), top.getFqcnMethod(), meta, null);
+            context.markError(top.getCallId(), top.getFqcnMethod(), meta, null, failure);
         } catch (Throwable t) {
             if (t instanceof VirtualMachineError || t instanceof ThreadDeath) {
                 throw (Error) t;
@@ -348,9 +348,9 @@ public final class RuntimeMethodBridge {
                 ErrorMeta meta = ErrorMetaExtractor.extract(throwable, userFramePackages, MAX_USER_FRAMES);
                 BusinessErrorMatcher matcher = businessErrorMatcher;
                 if (matcher != null && matcher.matches(throwable)) {
-                    context.markBusinessCandidate(top.getCallId(), top.getFqcnMethod(), meta);
+                    context.markBusinessCandidate(top.getCallId(), top.getFqcnMethod(), meta, throwable);
                 } else {
-                    context.markError(top.getCallId(), top.getFqcnMethod(), meta, null);
+                    context.markError(top.getCallId(), top.getFqcnMethod(), meta, null, throwable);
                 }
             }
         }
@@ -360,6 +360,10 @@ public final class RuntimeMethodBridge {
         context.addCompletedNode(top, exitNanoTime);
 
         if (context.isEmpty()) {
+            if (isError) {
+                // 루트 프레임 밖으로 나간 예외. 원문보기 전문의 기본 대상이다.
+                context.noteEscapedThrowable(throwable);
+            }
             context.markTraceEnd(exitNanoTime);
             if (context.isHttpTrace()) {
                 context.markPendingHttpFlush();
@@ -374,12 +378,19 @@ public final class RuntimeMethodBridge {
     }
 
     public static void finishHttpRequest(Integer status, boolean exceptionPropagated, long finishNanoTime) {
+        finishHttpRequest(status, exceptionPropagated, finishNanoTime, null);
+    }
+
+    /** escaped는 DispatcherServlet.doDispatch 밖으로 나간 예외다. 정상 종료면 null이다. */
+    public static void finishHttpRequest(Integer status, boolean exceptionPropagated, long finishNanoTime,
+                                         Throwable escaped) {
         try {
             RuntimeTraceContext context = TraceContextHolder.get();
             if (context == null) {
                 return;
             }
             if (context.isPendingHttpFlush()) {
+                context.noteEscapedThrowable(escaped);
                 // status는 safeExit(C안)에서 committed면 최종값, unknown이면 null로 이미 결정됨.
                 context.attachHttpStatus(status);
                 context.attachHttpExitNanoTime(finishNanoTime);
@@ -407,6 +418,7 @@ public final class RuntimeMethodBridge {
             AgentStateHolder holder = agentStateHolder;
             if (holder == null || holder.isLogOn()) {
                 context.finalizeBusinessErrorDecision(businessErrorConfig);
+                context.materializeRawStack();
                 context.finalizeSlowDecision(slowTraceConfig);
                 context.materializeIo(errorArgOptions);
                 TraceLogWriter.write(context);

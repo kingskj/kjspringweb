@@ -7,6 +7,8 @@ import com.turtlepick.agent.core.instrument.ParsedMethodSignature;
 import com.turtlepick.agent.core.state.ResolvedEndpoint;
 import com.turtlepick.agent.core.util.AgentLog;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -21,6 +23,9 @@ public final class RuntimeTraceContext {
     private static final MethodSignatureParser EMX_PARSER = new MethodSignatureParser();
     private static final Set<String> EMX_WARNED = ConcurrentHashMap.newKeySet();
     private static final Set<String> SLOW_WARNED = ConcurrentHashMap.newKeySet();
+    private static final Set<String> RAW_STACK_WARNED = ConcurrentHashMap.newKeySet();
+    public static final String RAW_STACK_COLLECTED = "COLLECTED";
+    public static final String RAW_STACK_FAILED = "FAILED";
 
     private final String traceId;
     private final Deque<MethodFrame> stack = new ArrayDeque<MethodFrame>();
@@ -54,6 +59,11 @@ public final class RuntimeTraceContext {
     private String[] errorArgs;
     private boolean errorNodeMismatch;
     private BusinessErrorCandidate businessCandidate;
+    // 원문보기용 에러 전문. 예외 객체만 들고 있다가 기록 직전에 한 번만 문자열로 만든다.
+    private Throwable errorThrowable;
+    private Throwable escapedThrowable;
+    private String rawStackState;
+    private String rawStackText;
     private boolean emitHttpStatus;
     private boolean slowObserved;
     private IoCapture ioCapture = IoCapture.NONE;
@@ -242,23 +252,85 @@ public final class RuntimeTraceContext {
     }
 
     public void markError(int callId, String eniFqcnMethod, ErrorMeta meta, String[] args) {
+        markError(callId, eniFqcnMethod, meta, args, null);
+    }
+
+    public void markError(int callId, String eniFqcnMethod, ErrorMeta meta, String[] args, Throwable throwable) {
         hasError = true;
         businessCandidate = null;
         if (errorCallId != null) {
             return;
         }
-        applyError(callId, eniFqcnMethod, meta, args);
+        applyError(callId, eniFqcnMethod, meta, args, throwable);
     }
 
     public void markBusinessCandidate(int callId, String eniFqcnMethod, ErrorMeta meta) {
+        markBusinessCandidate(callId, eniFqcnMethod, meta, null);
+    }
+
+    public void markBusinessCandidate(int callId, String eniFqcnMethod, ErrorMeta meta, Throwable throwable) {
         if (hasError || businessCandidate != null) {
             return;
         }
-        businessCandidate = new BusinessErrorCandidate(callId, eniFqcnMethod, meta);
+        businessCandidate = new BusinessErrorCandidate(callId, eniFqcnMethod, meta, throwable);
     }
 
-    private void applyError(int callId, String eniFqcnMethod, ErrorMeta meta, String[] args) {
+    /**
+     * trace 루트 프레임이나 DispatcherServlet.doDispatch 밖으로 나간 예외. 원문은 이 예외를 에러 지점 예외보다 먼저 쓴다.
+     * 나중에 나간 예외가 앞의 것을 덮는다(doDispatch 탈출이 루트 탈출보다 늦다).
+     */
+    public void noteEscapedThrowable(Throwable throwable) {
+        if (throwable != null) {
+            escapedThrowable = throwable;
+        }
+    }
+
+    /**
+     * 기록할 에러가 있을 때 원문 대상 예외의 printStackTrace 출력을 한 번 만든다.
+     * 업무 예외 판정(finalizeBusinessErrorDecision)이 끝난 뒤에 불러야 한다.
+     * 만들다 실패하면 FAILED만 남기고 일부 문자열은 버린다. trace 기록은 계속한다.
+     */
+    public void materializeRawStack() {
+        rawStackState = null;
+        rawStackText = null;
+        if (errorCallId == null) {
+            return;
+        }
+        Throwable source = escapedThrowable != null ? escapedThrowable : errorThrowable;
+        if (source == null) {
+            rawStackState = RAW_STACK_FAILED;
+            return;
+        }
+        try {
+            StringWriter buffer = new StringWriter(2048);
+            PrintWriter writer = new PrintWriter(buffer);
+            source.printStackTrace(writer);
+            writer.flush();
+            rawStackText = buffer.toString();
+            rawStackState = RAW_STACK_COLLECTED;
+        } catch (Throwable t) {
+            if (t instanceof VirtualMachineError || t instanceof ThreadDeath) {
+                throw (Error) t;
+            }
+            rawStackText = null;
+            rawStackState = RAW_STACK_FAILED;
+            if (RAW_STACK_WARNED.add(t.getClass().getName())) {
+                AgentLog.warn("raw stack skipped cause=" + t.getClass().getSimpleName());
+            }
+        }
+    }
+
+    public String getRawStackState() {
+        return rawStackState;
+    }
+
+    public String getRawStackText() {
+        return rawStackText;
+    }
+
+    private void applyError(int callId, String eniFqcnMethod, ErrorMeta meta, String[] args, Throwable throwable) {
         errorCallId = Integer.valueOf(callId);
+        this.errorThrowable = throwable;
         if (meta != null) {
             this.exceptionClass = meta.getExceptionClass();
             this.exceptionMessage = meta.getExceptionMessage();
@@ -478,7 +550,8 @@ public final class RuntimeTraceContext {
         }
         hasError = true;
         if (errorCallId == null) {
-            applyError(candidate.getCallId(), candidate.getFqcnMethod(), candidate.getErrorMeta(), null);
+            applyError(candidate.getCallId(), candidate.getFqcnMethod(), candidate.getErrorMeta(), null,
+                    candidate.getThrowable());
         }
         businessCandidate = null;
     }
@@ -494,6 +567,10 @@ public final class RuntimeTraceContext {
         userFrames.clear();
         errorArgs = null;
         errorNodeMismatch = false;
+        errorThrowable = null;
+        escapedThrowable = null;
+        rawStackState = null;
+        rawStackText = null;
     }
 
     /**
@@ -613,6 +690,10 @@ public final class RuntimeTraceContext {
         errorArgs = null;
         errorNodeMismatch = false;
         businessCandidate = null;
+        errorThrowable = null;
+        escapedThrowable = null;
+        rawStackState = null;
+        rawStackText = null;
         emitHttpStatus = false;
         slowObserved = false;
         durationMs = 0L;

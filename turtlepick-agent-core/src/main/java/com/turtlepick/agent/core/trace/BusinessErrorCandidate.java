@@ -5,11 +5,13 @@ final class BusinessErrorCandidate {
     private final int callId;
     private final String fqcnMethod;
     private final ErrorMeta errorMeta;
+    private final Throwable throwable;
 
-    BusinessErrorCandidate(int callId, String fqcnMethod, ErrorMeta errorMeta) {
+    BusinessErrorCandidate(int callId, String fqcnMethod, ErrorMeta errorMeta, Throwable throwable) {
         this.callId = callId;
         this.fqcnMethod = fqcnMethod;
         this.errorMeta = errorMeta;
+        this.throwable = throwable;
     }
 
     int getCallId() {
@@ -22,5 +24,9 @@ final class BusinessErrorCandidate {
 
     ErrorMeta getErrorMeta() {
         return errorMeta;
+    }
+
+    Throwable getThrowable() {
+        return throwable;
     }
 }
