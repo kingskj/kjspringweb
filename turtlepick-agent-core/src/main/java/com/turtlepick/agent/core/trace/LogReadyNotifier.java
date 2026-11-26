@@ -47,9 +47,9 @@ public final class LogReadyNotifier {
         }
     }
 
-    public void onClosed(String fileName) {
+    public void onClosed(String fileName, String sha256) {
         String trimmedFileName = trimToNull(fileName);
-        if (trimmedFileName == null) {
+        if (trimmedFileName == null || sha256 == null) {
             return;
         }
         if (!stateHolder.isLogOn()) {
@@ -59,7 +59,8 @@ public final class LogReadyNotifier {
         CompletedTraceFile file = new CompletedTraceFile(
                 config.getAgentServerId(),
                 commitHash,
-                trimmedFileName
+                trimmedFileName,
+                sha256
         );
         if (!queue.offer(file)) {
             AgentLog.warn("log_ready queue full fileName=" + trimmedFileName);

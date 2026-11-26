@@ -12,7 +12,8 @@ public final class LogReadyJsonCodec {
         builder.append('{');
         builder.append("\"serverId\":\"").append(escapeJson(request.getServerId())).append("\",");
         builder.append("\"commitHash\":\"").append(escapeJson(request.getCommitHash())).append("\",");
-        builder.append("\"fileName\":\"").append(escapeJson(request.getFileName())).append("\"");
+        builder.append("\"fileName\":\"").append(escapeJson(request.getFileName())).append("\",");
+        builder.append("\"sha256\":\"").append(escapeJson(request.getSha256())).append("\"");
         builder.append('}');
         return builder.toString();
     }

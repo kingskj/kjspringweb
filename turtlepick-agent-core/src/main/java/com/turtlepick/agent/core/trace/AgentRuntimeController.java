@@ -146,7 +146,8 @@ public final class AgentRuntimeController {
                 config.getAgentServerId(),
                 config.getAgentAppName(),
                 config.isVerboseFieldNames(),
-                nextNotifier);
+                nextNotifier,
+                config.isAuthEnabled() ? config.getAuthKey() : null);
         logReadyNotifier = nextNotifier;
         traceWriterCommitHash = normalizedCommitHash;
         return nextNotifier;
